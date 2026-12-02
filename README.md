@@ -3,8 +3,112 @@
 A multi-user service that answers coursework left in a Nextcloud/DMS share, grounded in each user's own
 knowledge folder (retrieval-augmented generation).
 
+---
+
+# ▶ Quick start: run it on your own computer
+
+No domain, no server, no account needed. About 10 minutes.
+
+**You need two things installed:**
+
+* [Docker Desktop](https://www.docker.com/products/docker-desktop/), **open and running**
+* [Python 3](https://www.python.org/downloads/) (only used to show the web page)
+
+Open a terminal (PowerShell on Windows, Terminal on Mac/Linux) **in the folder you downloaded this repo to**.
+
+### Step 1: Create your settings file
+
 ```
- Vercel (web/)  ──https──►  your server (server/): FastAPI + one bot thread per user
+cd server
+cp .env.example .env
+```
+
+### Step 2: Make your secret key
+
+```
+docker compose run --rm app python manage.py gen-secret
+```
+
+It prints one long line of letters and numbers. **Copy it.**
+
+### Step 3: Fill in two lines in `.env`
+
+Open `server/.env` in Notepad (or any editor) and set these two lines, leaving everything else alone:
+
+```
+APP_SECRET=paste-the-long-line-here
+FRONTEND_ORIGIN=http://localhost:3000
+```
+
+Save the file. Keep a private copy of `APP_SECRET`: if you lose it, saved API keys can't be read again.
+
+### Step 4: Start the server and create your login
+
+```
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build app
+docker compose exec app python manage.py create-admin yourname
+```
+
+The first command takes a few minutes the first time. The second asks you to choose a password.
+
+### Step 5: Start the web page
+
+Open `web/config.js` and make sure the line reads:
+
+```js
+window.UNIBOTS_API = "http://localhost:8000";
+```
+
+Then open a **second terminal** in the repo folder and run (leave it open):
+
+```
+cd web
+python -m http.server 3000
+```
+
+On Windows, if `python` isn't found, use `py -m http.server 3000` instead.
+
+### Step 6: Open it
+
+Go to **http://localhost:3000** and sign in with the name and password from step 4. Then, under
+**Settings**, choose OpenAI or DeepSeek, paste your API key, your DMS share link and the knowledge folder
+name, press **Save settings**, then **Start bot**. (The admin page for adding more users is at
+http://localhost:3000/admin.html.)
+
+### Next time
+
+Make sure Docker Desktop is running, then:
+
+```
+cd server
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d app
+```
+
+and in a second terminal `cd web` then `python -m http.server 3000`. Your accounts and knowledge indexes are
+kept. To stop: press `Ctrl+C` in the web terminal, and run
+`docker compose -f docker-compose.yml -f docker-compose.local.yml stop` in `server`.
+
+### If something goes wrong
+
+| You see | Do this |
+| --- | --- |
+| "Cannot reach the server" | Check the server is up: `docker compose ps` in `server`. Use exactly **http://localhost:3000** (not `127.0.0.1`, not another port) so it matches `FRONTEND_ORIGIN`. After editing `.env`, run the first command of step 4 again. |
+| The page is blank or nothing works after double-clicking `index.html` | Don't open the file directly. Use the web server from step 5. |
+| `docker` command not found / errors about the engine | Open Docker Desktop and wait until it says it is running. |
+| Want to see what the bot is doing | The log box in the panel, or `docker compose logs -f app` in `server`. |
+| Forgot your password | `docker compose exec app python manage.py reset-password yourname` in `server`. |
+
+The bots only work while your computer is on and Docker is running.
+
+---
+
+*Everything below is for hosting on a VPS and for understanding how Unibots works. You don't need it for the
+quick start above.*
+
+## What it is
+
+```
+ web panel (web/) ──http(s)──►  your server (server/): FastAPI + one bot thread per user
  user panel + admin panel                          SQLite users · encrypted API keys · per-user index
 ```
 
@@ -32,13 +136,14 @@ knowledge folder (retrieval-augmented generation).
 | **Web panel** (`web/`: static files) | yes, `python -m http.server` | yes, any web server | Vercel, Netlify, GitHub Pages |
 
 The two parts are independent. The only link between them is the API address in `web/config.js` and the
-panel's address in the server's `FRONTEND_ORIGIN`. So you can run everything on one laptop, run the
-server on a VPS and the panel on your laptop, or any other mix. Vercel is optional.
+panel's address in the server's `FRONTEND_ORIGIN`. So you can run everything on one laptop (see the
+quick start), run the server on a VPS and the panel on your laptop, or any other mix. Vercel is optional.
 
-## 1. Deploy the server
+## Run the server on a VPS
 
 You need a Linux server with Docker and a domain (e.g. `api.example.com`) with an A record pointing at it.
 Vercel pages are HTTPS, so the API must be HTTPS too; Caddy gets the certificate automatically.
+(To run on your own computer instead, see the quick start above.)
 
 From Windows `cmd`:
 
@@ -80,50 +185,7 @@ git pull && docker compose up -d --build                    # update
 Data (SQLite DB and every user's index) lives in the `unibots-data` Docker volume, so it survives
 rebuilds. Run it as a single process; bots are threads inside it.
 
-### Or run it on your own computer
-
-No domain or HTTPS needed. You need Docker and a copy of this repo. This runs **both** the server and the
-web panel locally.
-
-**Step 1: the server**
-
-```bash
-cd unibots/server
-cp .env.example .env
-docker compose run --rm app python manage.py gen-secret      # paste the result into .env as APP_SECRET
-```
-
-In `.env` set `FRONTEND_ORIGIN=http://localhost:3000` (`API_DOMAIN` can stay empty), then:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build app
-docker compose exec app python manage.py create-admin yourname
-```
-
-The API is now at http://localhost:8000.
-
-**Step 2: the web panel** (it is only static files)
-
-1. Open `web/config.js` and set `window.UNIBOTS_API = "http://localhost:8000"`.
-2. Serve the folder on port 3000 (any static file server works; Python is just the easiest):
-
-   ```bash
-   cd unibots/web
-   python -m http.server 3000
-   ```
-
-3. Open **http://localhost:3000** and sign in. The admin panel is at http://localhost:3000/admin.html.
-
-Things that trip people up:
-
-* **Do not open `index.html` by double-clicking it.** A `file://` page cannot talk to the server; the
-  browser blocks it. Always use a local web server as above.
-* **The address must match `FRONTEND_ORIGIN` exactly**, including `localhost` vs `127.0.0.1` and the port.
-  If you browse to `http://127.0.0.1:3000` but `.env` says `http://localhost:3000`, you get "Cannot reach
-  the server". Change `.env`, then run the `docker compose ... up -d app` command again.
-* The bots only run while your computer is on and Docker is running.
-
-## 2. Host the web panel (VPS or Vercel)
+## Host the web panel on a VPS or Vercel
 
 The panel is static, so any static host works: Vercel (below), Netlify, GitHub Pages, or the same
 VPS behind nginx or Caddy (copy the contents of `web/` to its web root). Whichever you pick, the panel's
