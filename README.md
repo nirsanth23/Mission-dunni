@@ -21,8 +21,19 @@ knowledge folder (retrieval-augmented generation).
 | `server/botcore.py` | The bot itself (WebDAV, OCR/vision, answers) |
 | `server/rag.py` | Chunking, embeddings, vector index |
 | `server/manage.py` | Admin CLI for use over SSH |
-| `web/` | Static frontend for Vercel (`index.html` user panel, `admin.html`) |
+| `web/` | The web panel: plain HTML/JS/CSS, no build step, host it anywhere (`index.html` user panel, `admin.html`) |
 | `file-bot.py` | Legacy single-file bot; reads `OPENAI_API_KEY` and `SHARE_LINK` from the environment |
+
+## Where each part can run
+
+| Part | Your own computer | A VPS | Elsewhere |
+| --- | --- | --- | --- |
+| **Server** (`server/`: API and the bots) | yes, with Docker | yes, with Docker | |
+| **Web panel** (`web/`: static files) | yes, `python -m http.server` | yes, any web server | Vercel, Netlify, GitHub Pages |
+
+The two parts are independent. The only link between them is the API address in `web/config.js` and the
+panel's address in the server's `FRONTEND_ORIGIN`. So you can run everything on one laptop, run the
+server on a VPS and the panel on your laptop, or any other mix. Vercel is optional.
 
 ## 1. Deploy the server
 
@@ -71,30 +82,61 @@ rebuilds. Run it as a single process; bots are threads inside it.
 
 ### Or run it on your own computer
 
-No domain or HTTPS needed. You need Docker and a copy of this repo:
+No domain or HTTPS needed. You need Docker and a copy of this repo. This runs **both** the server and the
+web panel locally.
+
+**Step 1: the server**
 
 ```bash
 cd unibots/server
 cp .env.example .env
 docker compose run --rm app python manage.py gen-secret      # paste the result into .env as APP_SECRET
-# in .env also set FRONTEND_ORIGIN=http://localhost:3000   (API_DOMAIN can stay empty)
+```
 
+In `.env` set `FRONTEND_ORIGIN=http://localhost:3000` (`API_DOMAIN` can stay empty), then:
+
+```bash
 docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build app
 docker compose exec app python manage.py create-admin yourname
 ```
 
-Then serve the frontend: set `window.UNIBOTS_API = "http://localhost:8000"` in `web/config.js` and run
-`python -m http.server 3000` inside `web/`. Open http://localhost:3000. The bot only runs while your
-computer is on and Docker is running.
+The API is now at http://localhost:8000.
 
-## 2. Deploy the frontend on Vercel
+**Step 2: the web panel** (it is only static files)
+
+1. Open `web/config.js` and set `window.UNIBOTS_API = "http://localhost:8000"`.
+2. Serve the folder on port 3000 (any static file server works; Python is just the easiest):
+
+   ```bash
+   cd unibots/web
+   python -m http.server 3000
+   ```
+
+3. Open **http://localhost:3000** and sign in. The admin panel is at http://localhost:3000/admin.html.
+
+Things that trip people up:
+
+* **Do not open `index.html` by double-clicking it.** A `file://` page cannot talk to the server; the
+  browser blocks it. Always use a local web server as above.
+* **The address must match `FRONTEND_ORIGIN` exactly**, including `localhost` vs `127.0.0.1` and the port.
+  If you browse to `http://127.0.0.1:3000` but `.env` says `http://localhost:3000`, you get "Cannot reach
+  the server". Change `.env`, then run the `docker compose ... up -d app` command again.
+* The bots only run while your computer is on and Docker is running.
+
+## 2. Host the web panel (VPS or Vercel)
+
+The panel is static, so any static host works: Vercel (below), Netlify, GitHub Pages, or the same
+VPS behind nginx or Caddy (copy the contents of `web/` to its web root). Whichever you pick, the panel's
+address goes into the server's `FRONTEND_ORIGIN`, and an HTTPS panel needs the API to be HTTPS too.
+
+On Vercel:
 
 1. Edit `web/config.js` and set `window.UNIBOTS_API` to `https://api.example.com`.
 2. Commit, then in Vercel import the repo and set **Root Directory** to `web`. No build command is needed.
 3. Put the resulting URL (e.g. `https://your-app.vercel.app`) in the server's `.env` as `FRONTEND_ORIGIN`
    and run `docker compose up -d` again. A mismatch shows up as "Cannot reach the server".
 
-Sign in at your Vercel URL with the admin account, open **Admin panel**, and create accounts. The password
+Sign in at your panel URL with the admin account, open **Admin panel**, and create accounts. The password
 is displayed once; copy it and send it to the user.
 
 ## How a user sets up
