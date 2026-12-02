@@ -141,6 +141,10 @@ LOCAL_MODEL_DIR = os.environ.get("LOCAL_MODEL_DIR") or None
 
 _local_models: dict = {}
 _local_lock = threading.Lock()
+# Embedding is CPU-bound, so running several jobs at once is no faster, but each job holds
+# its own working memory (~1 GB at batch 64). Jobs take turns, and batches are small.
+_embed_lock = threading.Lock()
+LOCAL_BATCH_SIZE = 8
 
 
 def _local_model(name: str):
@@ -170,7 +174,9 @@ class LocalEmbedder:
             return np.zeros((0, 0), dtype=np.float32)
         try:
             model = _local_model(self.model)
-            return self._normalized(getattr(model, fn_name)(list(texts), batch_size=EMBED_BATCH_SIZE))
+            with _embed_lock:
+                vectors = list(getattr(model, fn_name)(list(texts), batch_size=LOCAL_BATCH_SIZE))
+            return self._normalized(vectors)
         except Exception as exc:
             raise RuntimeError(f"Local embedding failed: {exc}")
 
