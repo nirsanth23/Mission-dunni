@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Unibots Admin</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+</head>
+<body>
+<header class="bar">
+  <h1>Unibots admin</h1>
+  <span id="summary" class="hint"></span>
+  <a href="index.html">My bot</a>
+  <button id="logout-btn">Sign out</button>
+</header>
+<main>
+  <section class="card">
+    <h2>Create account</h2>
+    <form id="create-form">
+      <label for="c-user">Username</label>
+      <input id="c-user" required minlength="3" maxlength="32" autocomplete="off" spellcheck="false">
+      <label for="c-pass">Password</label>
+      <input id="c-pass" autocomplete="off" placeholder="Leave blank to generate one" spellcheck="false">
+      <label for="c-role">Role</label>
+      <select id="c-role"><option value="user">User</option><option value="admin">Admin</option></select>
+      <div class="row"><button class="primary" type="submit">Create account</button></div>
+    </form>
+    <div id="secret" class="secret" hidden></div>
+  </section>
+
+  <section class="card">
+    <h2>Accounts</h2>
+    <div class="scroll-x">
+      <table>
+        <thead><tr><th>User</th><th>Role</th><th>Setup</th><th>Bot</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" id="log-card" hidden>
+    <h2>Bot log: <span id="log-user"></span></h2>
+    <pre class="log" id="log"></pre>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let me = null, logUser = null;
+
+function showSecret(username, password, note) {
+  const box = $("secret");
+  box.hidden = false;
+  box.replaceChildren(
+    el("div", {}, note, " ", el("strong", {}, username)),
+    el("div", {}, "Password: ", el("code", {}, password)),
+    el("div", { class: "hint" }, "Shown once. Copy it now and send it to the user."),
+  );
+}
+
+function setupCell(u) {
+  const parts = [(u.provider === "deepseek" ? "DeepSeek" : "OpenAI") + (u.key_set ? " key ✓" : " key ✗"), u.share_link ? "DMS ✓" : "DMS ✗"];
+  return parts.join("  ");
+}
+
+function row(u) {
+  const state = !u.active ? "disabled" : u.bot.state;
+  const isMe = u.id === me.id;
+  const act = (label, fn, cls = "") =>
+    el("button", { class: cls, onclick: (e) => guard(fn, e.currentTarget) }, label);
+
+  const buttons = [
+    act("Log", () => openLog(u)),
+    act("Reset password", async () => {
+      if (!confirm(`Reset the password for ${u.username}? They will be signed out.`)) return;
+      const r = await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { reset_password: true } });
+      showSecret(u.username, r.password, "New password for");
+      scrollTo({ top: 0, behavior: "smooth" });
+    }),
+  ];
+  if (u.bot.state === "running") {
+    buttons.push(act("Stop bot", async () => {
+      await api(`/api/admin/users/${u.id}/bot/stop`, { method: "POST" });
+      await load();
+    }));
+  }
+  if (!isMe) {
+    buttons.push(act(u.active ? "Disable" : "Enable", async () => {
+      await api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { active: !u.active } });
+      await load();
+    }));
+    buttons.push(act("Delete", async () => {
+      if (!confirm(`Delete ${u.username} and all of their data? This cannot be undone.`)) return;
+      await api(`/api/admin/users/${u.id}`, { method: "DELETE" });
+      if (logUser === u.id) closeLog();
+      await load();
+    }, "danger"));
+  }
+
+  return el("tr", {},
+    el("td", {}, u.username, isMe ? " (you)" : ""),
+    el("td", {}, u.role),
+    el("td", {}, setupCell(u)),
+    el("td", {}, stateBadge(state)),
+    el("td", {}, el("div", { class: "actions" }, buttons)),
+  );
+}
+
+async function load() {
+  const { users, running } = await api("/api/admin/users");
+  $("summary").textContent = `${users.length} accounts · ${running} bots running`;
+  $("rows").replaceChildren(...users.map(row));
+  if (logUser) refreshLog();
+}
+
+function closeLog() { logUser = null; $("log-card").hidden = true; }
+
+async function openLog(u) {
+  logUser = u.id;
+  $("log-user").textContent = u.username;
+  $("log-card").hidden = false;
+  await refreshLog();
+}
+
+async function refreshLog() {
+  if (!logUser) return;
+  try {
+    const { logs } = await api(`/api/admin/users/${logUser}/bot`);
+    const box = $("log");
+    box.textContent = logs.length ? logs.join("\n") : "No activity since the server started.";
+    box.scrollTop = box.scrollHeight;
+  } catch {}
+}
+
+$("create-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  guard(async () => {
+    const body = { username: $("c-user").value.trim(), role: $("c-role").value };
+    if ($("c-pass").value) body.password = $("c-pass").value;
+    const r = await api("/api/admin/users", { method: "POST", body });
+    showSecret(r.user.username, r.password, "Account created:");
+    $("create-form").reset();
+    await load();
+  }, e.submitter);
+});
+
+$("logout-btn").addEventListener("click", logout);
+
+(async () => {
+  if (!getToken()) return (location.href = "index.html");
+  try {
+    me = (await api("/api/me")).user;
+    if (me.role !== "admin") return (location.href = "index.html");
+    await load();
+    setInterval(() => load().catch(() => {}), 8000);
+  } catch { location.href = "index.html"; }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# For running on your own computer, with no domain or HTTPS:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build app
+# The API is then at http://localhost:8000 (Caddy is not started).
+services:
+  app:
+    ports:
+      - "127.0.0.1:8000:8000"

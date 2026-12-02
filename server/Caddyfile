@@ -1,0 +1,5 @@
+# HTTPS is served on HTTPS_PORT (default 443). Set HTTPS_PORT=8443 in .env if something else,
+# such as a VPN, already uses 443. Certificates are issued automatically over port 80.
+{$API_DOMAIN}:{$HTTPS_PORT:443} {
+	reverse_proxy app:8000
+}

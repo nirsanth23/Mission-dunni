@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+rag_index/
+data/
+.testdata/
+.DS_Store
+.vercel/

@@ -1,0 +1,66 @@
+:root {
+  --bg: #f6f7f9; --card: #ffffff; --text: #1b1f27; --muted: #6a7280;
+  --line: #e2e5ea; --accent: #2f5bea; --accent-text: #ffffff;
+  --ok: #17803d; --err: #b42318; --warn: #a15c07; --log-bg: #11151c; --log-text: #cfd6e4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1218; --card: #181c24; --text: #e8ebf1; --muted: #9099a8;
+    --line: #2a303b; --accent: #6f93ff; --accent-text: #0b1020;
+    --ok: #4cc17a; --err: #ff7b72; --warn: #e3b341; --log-bg: #0a0d12;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header.bar {
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+  background: var(--card); border-bottom: 1px solid var(--line);
+}
+header.bar h1 { font-size: 17px; margin: 0; flex: 1; }
+header.bar a { color: var(--accent); text-decoration: none; }
+main { max-width: 860px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.card h2 { font-size: 16px; margin: 0 0 12px; }
+label { display: block; font-weight: 600; font-size: 13px; margin: 12px 0 4px; }
+input, select {
+  width: 100%; padding: 9px 10px; font: inherit; color: var(--text);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 7px;
+}
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hint { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+button {
+  font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--text);
+}
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button.danger { color: var(--err); }
+button:disabled { opacity: .55; cursor: default; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+.badge { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); }
+.badge.running { color: var(--ok); } .badge.error { color: var(--err); } .badge.stopped { color: var(--muted); }
+.badge.disabled, .badge.restarting { color: var(--warn); }
+pre.log {
+  background: var(--log-bg); color: var(--log-text); padding: 12px; border-radius: 8px;
+  max-height: 340px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; margin: 8px 0 0;
+}
+.toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10;
+  background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; max-width: 90vw;
+}
+.toast.error { background: var(--err); color: #fff; }
+.login { max-width: 360px; margin: 12vh auto; padding: 0 16px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.actions button { padding: 4px 9px; font-size: 13px; }
+.secret {
+  background: var(--bg); border: 1px dashed var(--accent); border-radius: 8px;
+  padding: 10px 12px; margin-top: 12px; word-break: break-all;
+}
+.secret code { font-size: 15px; font-weight: 700; }
+.scroll-x { overflow-x: auto; }
+@media (max-width: 560px) { main { padding: 12px; } }

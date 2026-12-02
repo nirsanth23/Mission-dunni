@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Unibots</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+</head>
+<body>
+
+<section id="login-view" class="login" hidden>
+  <div class="card">
+    <h2>Sign in to Unibots</h2>
+    <form id="login-form">
+      <label for="l-user">Username</label>
+      <input id="l-user" autocomplete="username" required>
+      <label for="l-pass">Password</label>
+      <input id="l-pass" type="password" autocomplete="current-password" required>
+      <div class="row"><button class="primary" type="submit">Sign in</button></div>
+    </form>
+    <p class="hint">Accounts are created by the administrator.</p>
+  </div>
+</section>
+
+<div id="app-view" hidden>
+  <header class="bar">
+    <h1>Unibots</h1>
+    <span id="who" class="hint"></span>
+    <a id="admin-link" href="admin.html" hidden>Admin panel</a>
+    <button id="logout-btn">Sign out</button>
+  </header>
+  <main>
+    <section class="card">
+      <h2>Bot <span id="bot-badge"></span></h2>
+      <p class="hint" id="bot-note"></p>
+      <div class="row">
+        <button class="primary" id="start-btn">Start bot</button>
+        <button id="stop-btn">Stop bot</button>
+        <button id="reindex-btn">Re-read knowledge files</button>
+      </div>
+      <pre class="log" id="log" aria-live="polite">No activity yet.</pre>
+    </section>
+
+    <section class="card">
+      <h2>Settings</h2>
+      <form id="settings-form">
+        <label for="s-provider">AI provider</label>
+        <select id="s-provider">
+          <option value="openai">OpenAI</option>
+          <option value="deepseek">DeepSeek</option>
+        </select>
+        <p class="hint" id="provider-hint"></p>
+
+        <label for="s-key" id="key-label">OpenAI API key</label>
+        <input id="s-key" type="password" autocomplete="off" spellcheck="false">
+        <p class="hint" id="key-hint"></p>
+
+        <label for="s-link">DMS share URL</label>
+        <input id="s-link" type="url" placeholder="https://dms.example.com/s/AbCdEf123" spellcheck="false">
+        <p class="hint">The folder share link, with edit permission.</p>
+
+        <label for="s-folder">Knowledge folder name</label>
+        <input id="s-folder" placeholder="knowledge" spellcheck="false">
+        <p class="hint">Folder inside the share holding your reference material (PDF, DOCX, TXT, MD).</p>
+
+        <div class="row"><button class="primary" type="submit">Save settings</button></div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Change password</h2>
+      <form id="pw-form">
+        <label for="p-cur">Current password</label>
+        <input id="p-cur" type="password" autocomplete="current-password" required>
+        <label for="p-new">New password (8+ characters)</label>
+        <input id="p-new" type="password" autocomplete="new-password" minlength="8" required>
+        <div class="row"><button type="submit">Change password</button></div>
+      </form>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let poll = null;
+
+function show(view) {
+  $("login-view").hidden = view !== "login";
+  $("app-view").hidden = view !== "app";
+}
+
+const PROVIDER_LABELS = { openai: "OpenAI", deepseek: "DeepSeek" };
+const PROVIDER_NOTES = {
+  openai: "Uses GPT-5 for answers and images, and OpenAI embeddings to search your knowledge folder.",
+  deepseek: "Uses DeepSeek Flash for answers and images. Your knowledge folder is searched with a model on this server, so no other key is needed.",
+};
+let savedUser = null;
+
+function renderKeyField() {
+  const p = $("s-provider").value;
+  const label = PROVIDER_LABELS[p];
+  $("key-label").textContent = label + " API key";
+  $("provider-hint").textContent = PROVIDER_NOTES[p];
+  $("s-key").placeholder = p === savedUser?.provider ? "" : "Required to switch to " + label;
+  $("key-hint").textContent = p !== savedUser?.provider
+    ? `Enter your ${label} key. It is stored encrypted and never shown again.`
+    : savedUser.key_set
+      ? `A key ending in …${savedUser.key_hint} is saved. Leave blank to keep it.`
+      : "No key saved yet. It is stored encrypted and never shown again.";
+}
+
+function render(user, bot) {
+  savedUser = user;
+  $("who").textContent = user.username;
+  $("admin-link").hidden = user.role !== "admin";
+  $("s-link").value = user.share_link || "";
+  $("s-folder").value = user.knowledge_subfolder || "knowledge";
+  $("s-key").value = "";
+  $("s-provider").value = user.provider || "openai";
+  renderKeyField();
+  renderBot(bot);
+}
+
+function renderBot(bot) {
+  const badge = $("bot-badge");
+  badge.replaceChildren(stateBadge(bot.state));
+  const running = bot.state === "running";
+  $("start-btn").disabled = running;
+  $("stop-btn").disabled = !running;
+  $("reindex-btn").disabled = !running;
+  $("bot-note").textContent = bot.error ? "Last error: " + bot.error : "";
+}
+
+async function refreshBot() {
+  try {
+    const { bot, logs } = await api("/api/me/bot");
+    renderBot(bot);
+    const box = $("log");
+    const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+    box.textContent = logs.length ? logs.join("\n") : "No activity yet.";
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  } catch {}
+}
+
+async function load() {
+  if (!getToken()) return show("login");
+  try {
+    const { user, bot } = await api("/api/me");
+    show("app");
+    render(user, bot);
+    refreshBot();
+    clearInterval(poll);
+    poll = setInterval(refreshBot, 4000);
+  } catch {
+    setToken(null);
+    show("login");
+  }
+}
+
+$("login-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  guard(async () => {
+    const { token } = await api("/api/login", {
+      method: "POST", body: { username: $("l-user").value, password: $("l-pass").value },
+    });
+    setToken(token);
+    $("l-pass").value = "";
+    await load();
+  }, e.submitter);
+});
+
+$("logout-btn").addEventListener("click", logout);
+$("s-provider").addEventListener("change", renderKeyField);
+
+$("settings-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  guard(async () => {
+    const body = {
+      provider: $("s-provider").value,
+      share_link: $("s-link").value,
+      knowledge_subfolder: $("s-folder").value,
+    };
+    if ($("s-key").value.trim()) body.api_key = $("s-key").value.trim();
+    const { user } = await api("/api/me/settings", { method: "PUT", body });
+    const { bot } = await api("/api/me/bot");
+    render(user, bot);
+    toast("Settings saved");
+  }, e.submitter);
+});
+
+$("pw-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  guard(async () => {
+    await api("/api/me/password", {
+      method: "POST", body: { current_password: $("p-cur").value, new_password: $("p-new").value },
+    });
+    $("pw-form").reset();
+    toast("Password changed");
+  }, e.submitter);
+});
+
+$("start-btn").addEventListener("click", (e) => guard(async () => {
+  const { bot } = await api("/api/me/bot/start", { method: "POST" });
+  renderBot(bot); refreshBot();
+}, e.currentTarget));
+
+$("stop-btn").addEventListener("click", (e) => guard(async () => {
+  const { bot } = await api("/api/me/bot/stop", { method: "POST" });
+  renderBot(bot); refreshBot();
+}, e.currentTarget));
+
+$("reindex-btn").addEventListener("click", (e) => guard(async () => {
+  await api("/api/me/bot/reindex", { method: "POST" });
+  toast("Re-reading knowledge files…");
+}, e.currentTarget));
+
+load();
+</script>
+</body>
+</html>
